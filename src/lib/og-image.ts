@@ -74,7 +74,19 @@ async function fontsFor(text: string) {
 
 const WORDMARK = 'CHIFFON';
 
-export async function renderJournalOgImage(post: { title: string; date: Date }): Promise<Buffer> {
+function trimDescription(text: string): string {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  const isMostlyAscii = /^[\x00-\x7F\s]+$/.test(clean.slice(0, 40));
+  const limit = isMostlyAscii ? 120 : 62;
+  if (clean.length <= limit) return clean;
+  return `${clean.slice(0, limit).trimEnd()}...`;
+}
+
+export async function renderJournalOgImage(post: {
+  title: string;
+  description?: string;
+  date: Date;
+}): Promise<Buffer> {
   // 与文章页的日期格式一致;锁 UTC 的原因同页面(frontmatter 纯日期按 UTC 午夜解析)。
   const dateLabel = new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
@@ -83,9 +95,10 @@ export async function renderJournalOgImage(post: { title: string; date: Date }):
     timeZone: 'UTC',
   }).format(post.date);
   const footer = `Journal · ${dateLabel}`;
-  const fonts = await fontsFor(`${WORDMARK}${post.title}${footer}`);
+  const excerpt = post.description ? trimDescription(post.description) : '';
+  const fonts = await fontsFor(`${WORDMARK}${post.title}${excerpt}${footer}`);
 
-  // 颜色取自 global.css 的浅色 token:页面底色 / heading / tertiary。
+  // 颜色取自 global.css 的浅色 token:页面底色 / heading / secondary / tertiary。
   // 外层只铺底色,内层用固定宽高加 margin 留边:satori 的尺寸按 content-box 计,
   // 在同一个盒子上同时写 100% 和 padding 会把内容撑出画布。
   const svg = await satori(
@@ -111,8 +124,27 @@ export async function renderJournalOgImage(post: { title: string; date: Date }):
               {
                 type: 'div',
                 props: {
-                  style: { display: 'flex', fontSize: 66, lineHeight: 1.22, letterSpacing: -1 },
-                  children: post.title,
+                  style: { display: 'flex', flexDirection: 'column', gap: 22 },
+                  children: [
+                    {
+                      type: 'div',
+                      props: {
+                        style: { display: 'flex', fontSize: 60, lineHeight: 1.2, letterSpacing: -1 },
+                        children: post.title,
+                      },
+                    },
+                    ...(excerpt
+                      ? [
+                          {
+                            type: 'div',
+                            props: {
+                              style: { display: 'flex', fontSize: 27, lineHeight: 1.48, color: '#3D3830' },
+                              children: excerpt,
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
                 },
               },
               { type: 'div', props: { style: { fontSize: 26, color: '#6B6560' }, children: footer } },

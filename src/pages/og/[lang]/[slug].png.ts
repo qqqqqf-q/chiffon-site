@@ -18,6 +18,10 @@ export const getStaticPaths: GetStaticPaths = async () => {
 
 export const GET: APIRoute = async ({ props }) => {
   const { post } = (props as { item: JournalItem }).item;
-  const png = await renderJournalOgImage({ title: post.data.title, date: post.data.date });
+  const png = await renderJournalOgImage({
+    title: post.data.title,
+    description: post.data.description,
+    date: post.data.date,
+  });
   return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png' } });
 };

@@ -22,6 +22,8 @@ export const GET: APIRoute = async ({ props }) => {
     title: post.data.title,
     description: post.data.description,
     date: post.data.date,
+    categories: post.data.categories,
+    tags: post.data.tags,
   });
   return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png' } });
 };

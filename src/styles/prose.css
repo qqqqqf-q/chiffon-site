@@ -142,10 +142,81 @@
   margin: 2.2em 0;
 }
 
-/* 图片:沿用 section 级圆角,与 hero/卡片一致 */
+/* 图片:沿用 section 级圆角,与 hero/卡片一致;全宽展示并允许 HDR 图片突破 SDR 白点 */
 .journal-prose img {
+  width: 100%;
+  height: auto;
   border-radius: var(--radius-section);
   margin: 1.5em 0;
+  dynamic-range-limit: no-limit;
+}
+
+/* 图注:支持 <figure>/<figcaption>,以及紧跟在图片段落后的单行斜体图注 */
+.journal-prose figure {
+  margin: 1.5em 0;
+}
+.journal-prose figure img {
+  margin: 0;
+}
+.journal-prose p:has(> img:only-child):has(+ p > em:only-child),
+.journal-prose p:has(> img:only-child):has(+ p > em:only-child) img {
+  margin-bottom: 0;
+}
+.journal-prose figcaption,
+.journal-prose p:has(> img:only-child) + p:has(> em:only-child) {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--c-text-tertiary);
+  margin-top: 0.55em;
+  margin-bottom: 1.5em;
+}
+.journal-prose p:has(> img:only-child) + p:has(> em:only-child) em {
+  font-style: normal;
+}
+
+/* 嵌入视频:与图片共用圆角与图注规则 */
+.journal-prose iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  border: 0;
+  border-radius: var(--radius-section);
+  margin: 1.5em 0;
+  display: block;
+}
+.journal-prose iframe:has(+ p > em:only-child) {
+  margin-bottom: 0;
+}
+.journal-prose iframe + p:has(> em:only-child) {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--c-text-tertiary);
+  margin-top: 0.55em;
+  margin-bottom: 1.5em;
+}
+.journal-prose iframe + p:has(> em:only-child) em {
+  font-style: normal;
+}
+
+/* 内嵌 SVG 图表容器:自适应浅/深色主题,沿用卡片圆角与细边框 */
+.journal-prose .chart-frame {
+  background: var(--c-bg-sub);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-section);
+  padding: 20px 20px 14px;
+  margin: 1.5em 0 0;
+  overflow-x: auto;
+}
+.journal-prose .chart-frame svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.journal-prose figure.chart-figure {
+  margin: 1.5em 0;
+}
+.journal-prose figure.chart-figure .chart-frame {
+  margin: 0;
 }
 
 /* 表格:小号字 + 行线,表头用 sub 底与正文行分开 */

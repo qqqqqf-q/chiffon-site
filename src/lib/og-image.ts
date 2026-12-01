@@ -1,11 +1,6 @@
 // journal 文章分享图(1200×630 PNG)的构建期渲染。
-// 版式对齐文章页页头,整张图是一页暖纸(页面底色),自上而下:
-//   顶边:6px 赤陶色通栏,缩略图尺寸下也能认出品牌色
-//   刊头:赤陶方块 + 字标 CHIFFON(与站点导航同为 Inter 粗体大写)+ Journal | 日期
-//   正文:分类 kicker(赤陶)→ 标题(MiSans,同页面 H1)→ 摘要(Inter,同页面导语),在刊头与页脚之间垂直居中
-//   页脚:发丝线,标签小块(同文章页 tag chip)| 域名
-// 标题字号按长度自适应:短标题一行放大,常规两行,过长时降字号放三行;摘要按剩余高度给行数,
-// 只在句子/分句边界截断,实在放不下才按词/字截断并加省略号。
+// 版式与文章列表的纸面卡片同源:暖纸底色 + 字标 + 标题 + 摘要 + 日期,不加额外装饰元素。
+// 标题字号按长度自适应,摘要按剩余高度给行数并在句子/分句边界截断。
 //
 // 字体来源与约束:
 // - misans-vf 只提供按 unicode-range 切分的 woff2 分块,satori 不读 woff2,
@@ -117,52 +112,34 @@ const C = {
 };
 
 const WORDMARK = 'CHIFFON';
-const SECTION_LABEL = 'Journal';
-const DOMAIN = new URL(SITE_URL).host;
 
 // ── 版面尺寸 ──
-// 根节点固定 1200×630、不加 padding;内层靠 flexGrow 填满,padding 只加在内层。
-// satori 按 content-box 计尺寸,给带 padding 的节点再写固定宽高会把内容撑出画布。
 const CANVAS_W = 1200;
 const CANVAS_H = 630;
-const BAND_H = 6;
-const PAD_TOP = 46;
-const PAD_BOTTOM = 50;
+const PAD_Y = 72;
 const PAD_X = 80;
 const CONTENT_W = CANVAS_W - 2 * PAD_X; // 1040
 
-const META_SIZE = 18;
-const META_LH = 28; // 刊头行高
-const CHIP_SIZE = 16;
-const CHIP_LH = 26;
-const CHIP_PAD_Y = 4;
-const CHIP_PAD_X = 12;
-const CHIP_GAP = 10;
-const FOOTER_GAP = 24; // 发丝线到标签
-const MAX_TAGS = 3;
+const WORDMARK_SIZE = 26;
+const WORDMARK_LH = 34;
+const FOOTER_SIZE = 24;
+const FOOTER_LH = 32;
 
-// 正文区高度 = 630 - 6(顶边)- 46 - 50(上下 padding)- 28(刊头)- 59(页脚:1 + 24 + 34)= 441。
-// 正文内容合计不超过 365,上下各留至少 38px 空白。
-const BODY_BUDGET = 365;
-const KICKER_SIZE_LATIN = 17;
-const KICKER_SIZE_CJK = 19;
-const KICKER_LH = 24;
-const KICKER_GAP = 22;
-const TITLE_GAP = 26;
-// maxLines:该档字号只在标题能排进这么多行时使用。88px 只给一行放得下的短标题。
+// 正文区可用高度 = 630 - 72*2 - 34 - 32 = 420;留白后按 340 计算。
+const BODY_BUDGET = 340;
+const TITLE_GAP = 24;
 const TITLE_SCALE = [
-  { size: 88, lh: 100, maxLines: 1 },
-  { size: 76, lh: 86, maxLines: 2 },
-  { size: 68, lh: 78, maxLines: 2 },
-  { size: 60, lh: 70, maxLines: 3 },
-  { size: 54, lh: 64, maxLines: 3 },
-  { size: 48, lh: 58, maxLines: 3 },
+  { size: 74, lh: 86, maxLines: 1 },
+  { size: 66, lh: 78, maxLines: 2 },
+  { size: 58, lh: 68, maxLines: 2 },
+  { size: 52, lh: 62, maxLines: 3 },
+  { size: 46, lh: 56, maxLines: 3 },
 ];
 const TITLE_MAX_LINES = 3;
-const EXCERPT_SIZE = 26;
-const EXCERPT_LH = 40;
+const EXCERPT_SIZE = 27;
+const EXCERPT_LH = 42;
 const EXCERPT_MAX_LINES = 3;
-const EXCERPT_W = 960; // 比正文栏略窄,控制西文每行字数
+const EXCERPT_W = 960;
 
 // ── 文字宽度估算 ──
 // satori 在布局前不暴露字形宽度,这里用 MiSans / Inter 的大致字宽(以 em 计)模拟贪心折行,
@@ -330,34 +307,13 @@ export async function renderJournalOgImage(post: JournalOgInput): Promise<Buffer
     day: 'numeric',
     timeZone: 'UTC',
   }).format(post.date);
-
-  // kicker:第一个分类。西文大写在这里做,保证交给 fontsFor 的就是图上画出来的字符。
-  const category = post.categories?.find((c) => c.trim())?.trim();
-  const kickerIsCjk = category ? isCjkText(category) : false;
-  const kicker = category ? (kickerIsCjk ? category : category.toLocaleUpperCase('en-US')) : '';
-
-  // 页脚左侧放得下几个标签就放几个(最多 3 个),与分类重名的跳过
-  const chipW = (t: string) => textWidth(t, { size: CHIP_SIZE, tracking: 0 }) + 2 * CHIP_PAD_X;
-  const tagBudget = CONTENT_W - textWidth(DOMAIN, { size: META_SIZE, tracking: 0.3 }) - 64;
-  const tags: string[] = [];
-  let tagsW = 0;
-  for (const tag of post.tags ?? []) {
-    const t = tag.trim();
-    if (!t || t.toLowerCase() === category?.toLowerCase()) continue;
-    if (tags.length >= MAX_TAGS) break;
-    const w = chipW(t) + (tags.length > 0 ? CHIP_GAP : 0);
-    if (tagsW + w > tagBudget) break;
-    tags.push(t);
-    tagsW += w;
-  }
-
-  const budget = BODY_BUDGET - (kicker ? KICKER_LH + KICKER_GAP : 0);
+  const footerText = `Journal · ${dateLabel}`;
 
   // 标题:从大到小找第一档能在该档行数上限内排下的字号;都排不下就用最小字号截到三行。
   const titleIsCjk = isCjkText(post.title);
   const titleMeasure = (s: { size: number }): Measure => ({
     size: s.size,
-    tracking: titleIsCjk ? 0 : -0.02 * s.size, // 与页面 H1 的 tracking-tight 同向
+    tracking: titleIsCjk ? 0 : -0.02 * s.size,
     width: CONTENT_W,
   });
   const titleStep =
@@ -367,62 +323,24 @@ export async function renderJournalOgImage(post: JournalOgInput): Promise<Buffer
   const title = fitText(post.title, tm, TITLE_MAX_LINES);
   const titleLines = Math.max(1, countLines(title, tm));
 
-  // 摘要:标题占掉的高度之外还剩几行就给几行(最多 3 行)
+  // 摘要:标题占掉的高度之外还剩几行就给几行(最多 2 行)
   const excerptLines = Math.max(
     0,
-    Math.min(EXCERPT_MAX_LINES, Math.floor((budget - titleLines * titleStep.lh - TITLE_GAP) / EXCERPT_LH)),
+    Math.min(EXCERPT_MAX_LINES, Math.floor((BODY_BUDGET - titleLines * titleStep.lh - TITLE_GAP) / EXCERPT_LH)),
   );
   const excerpt = post.description
     ? fitText(post.description, { size: EXCERPT_SIZE, tracking: 0, width: EXCERPT_W }, excerptLines)
     : '';
 
-  const font = await fontsFor([WORDMARK, SECTION_LABEL, DOMAIN, dateLabel, kicker, ...tags, title, excerpt].join(''));
-
-  const meta = (text: string, style: Style = {}) =>
-    div({ fontFamily: font.body, fontSize: META_SIZE, lineHeight: `${META_LH}px`, color: C.tertiary, ...style }, text);
+  const font = await fontsFor([WORDMARK, footerText, title, excerpt].join(''));
 
   const masthead = div(
-    { flexShrink: 0, alignItems: 'center', justifyContent: 'space-between' },
-    div(
-      { alignItems: 'center' },
-      div({ width: 12, height: 12, borderRadius: 3, background: C.accent, marginRight: 14 }),
-      div(
-        {
-          fontFamily: font.bold,
-          fontWeight: 700,
-          fontSize: 22,
-          lineHeight: `${META_LH}px`,
-          letterSpacing: 0.66, // 同站点导航字标的 tracking 0.03em
-          color: C.heading,
-        },
-        WORDMARK,
-      ),
-      div({ width: 1, height: 16, background: C.rule, margin: '0 16px' }),
-      meta(SECTION_LABEL),
-    ),
-    meta(dateLabel, { letterSpacing: 0.3 }),
+    { flexShrink: 0, fontFamily: font.display, fontSize: WORDMARK_SIZE, lineHeight: `${WORDMARK_LH}px`, letterSpacing: 1.5, color: C.heading },
+    WORDMARK,
   );
-
-  const kickerRow =
-    kicker &&
-    div(
-      { flexShrink: 0, alignItems: 'center', marginBottom: KICKER_GAP },
-      div({ width: 28, height: 2, background: C.accent, marginRight: 14 }),
-      div(
-        {
-          ...(kickerIsCjk
-            ? { fontFamily: font.display, fontSize: KICKER_SIZE_CJK, letterSpacing: 4 }
-            : { fontFamily: font.medium, fontWeight: 500, fontSize: KICKER_SIZE_LATIN, letterSpacing: 2.6 }),
-          lineHeight: `${KICKER_LH}px`,
-          color: C.accent,
-        },
-        kicker,
-      ),
-    );
 
   const body = div(
     { flexGrow: 1, flexBasis: 0, minHeight: 0, flexDirection: 'column', justifyContent: 'center' },
-    kickerRow,
     div(
       {
         flexShrink: 0,
@@ -449,7 +367,6 @@ export async function renderJournalOgImage(post: JournalOgInput): Promise<Buffer
           lineHeight: `${EXCERPT_LH}px`,
           color: C.tertiary,
           overflowWrap: 'break-word',
-          // 估算偏差时整行裁掉,而不是压到页脚上
           maxHeight: excerptLines * EXCERPT_LH,
           overflow: 'hidden',
         },
@@ -458,44 +375,18 @@ export async function renderJournalOgImage(post: JournalOgInput): Promise<Buffer
   );
 
   const footer = div(
-    {
-      flexShrink: 0,
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingTop: FOOTER_GAP,
-      borderTop: `1px solid ${C.rule}`,
-    },
-    div(
-      { alignItems: 'center', minHeight: CHIP_LH + 2 * CHIP_PAD_Y },
-      ...tags.map((t, i) =>
-        div(
-          {
-            fontFamily: font.body,
-            fontSize: CHIP_SIZE,
-            lineHeight: `${CHIP_LH}px`,
-            padding: `${CHIP_PAD_Y}px ${CHIP_PAD_X}px`,
-            marginLeft: i === 0 ? 0 : CHIP_GAP,
-            borderRadius: 6,
-            background: C.chip,
-            color: C.tertiary,
-          },
-          t,
-        ),
-      ),
-    ),
-    meta(DOMAIN, { letterSpacing: 0.3 }),
+    { flexShrink: 0, fontFamily: font.body, fontSize: FOOTER_SIZE, lineHeight: `${FOOTER_LH}px`, color: C.tertiary },
+    footerText,
   );
 
   const root = div(
-    { width: CANVAS_W, height: CANVAS_H, flexDirection: 'column', background: C.page, color: C.heading },
-    div({ flexShrink: 0, height: BAND_H, background: C.accent }),
+    { width: CANVAS_W, height: CANVAS_H, background: C.page, color: C.heading },
     div(
       {
-        flexGrow: 1,
-        flexBasis: 0,
-        minHeight: 0,
+        width: CANVAS_W - 2 * PAD_X,
+        height: CANVAS_H - 2 * PAD_Y,
+        margin: `${PAD_Y}px ${PAD_X}px`,
         flexDirection: 'column',
-        padding: `${PAD_TOP}px ${PAD_X}px ${PAD_BOTTOM}px`,
       },
       masthead,
       body,
